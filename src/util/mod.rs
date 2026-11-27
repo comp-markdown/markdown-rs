@@ -16,4 +16,5 @@ pub mod normalize_identifier;
 pub mod sanitize_uri;
 pub mod skip;
 pub mod slice;
+pub mod undefined_reference;
 pub mod unicode;

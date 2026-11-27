@@ -64,6 +64,8 @@ pub use util::location::Location;
 
 pub use util::line_ending::LineEnding;
 
+pub use util::undefined_reference::UndefinedReference;
+
 pub use util::mdx::{
     EsmParse as MdxEsmParse, ExpressionKind as MdxExpressionKind,
     ExpressionParse as MdxExpressionParse, Signal as MdxSignal,
@@ -158,7 +160,42 @@ pub fn to_html_with_options(value: &str, options: &Options) -> Result<String, me
 /// # }
 /// ```
 pub fn to_mdast(value: &str, options: &ParseOptions) -> Result<mdast::Node, message::Message> {
-    let (events, parse_state) = parser::parse(value, options, true)?;
+    to_mdast_with_undefined_references(value, options).map(|(node, _)| node)
+}
+
+/// Turn markdown into a syntax tree, with the references whose label no
+/// definition defines.
+///
+/// Such a reference (`[text][label]`, `[label][]`, `[label]`) isn't a link:
+/// the tree has it as text.
+/// A label counts as defined when the text, or
+/// [`ParseOptions::definitions`][], defines it.
+///
+/// ## Errors
+///
+/// As [`to_mdast()`][].
+///
+/// ## Examples
+///
+/// ```
+/// use markdown::{to_mdast_with_undefined_references, ParseOptions};
+/// # fn main() -> Result<(), markdown::message::Message> {
+///
+/// let text = "See [the tides][tides] and [tables][].\n\n[tables]: ./tables.md\n";
+/// let (_, undefined) = to_mdast_with_undefined_references(text, &ParseOptions::default())?;
+///
+/// assert_eq!(undefined.len(), 1);
+/// assert_eq!(undefined[0].label, "tides");
+/// assert_eq!(undefined[0].position.start.column, 17);
+/// # Ok(())
+/// # }
+/// ```
+pub fn to_mdast_with_undefined_references(
+    value: &str,
+    options: &ParseOptions,
+) -> Result<(mdast::Node, alloc::vec::Vec<UndefinedReference>), message::Message> {
+    let (events, mut parse_state) = parser::parse(value, options, true)?;
+    let undefined = core::mem::take(&mut parse_state.undefined_references);
     let node = to_mdast::compile(&events, parse_state.bytes)?;
-    Ok(node)
+    Ok((node, undefined))
 }

@@ -22,7 +22,7 @@ use crate::message;
 use crate::parser::ParseState;
 use crate::state::{Name as StateName, State};
 use crate::tokenizer::Tokenizer;
-use crate::util::{edit_map::EditMap, skip};
+use crate::util::{edit_map::EditMap, skip, undefined_reference::UndefinedReference};
 use alloc::{string::String, vec, vec::Vec};
 
 #[derive(Debug)]
@@ -30,6 +30,18 @@ pub struct Subresult {
     pub done: bool,
     pub gfm_footnote_definitions: Vec<String>,
     pub definitions: Vec<String>,
+    pub undefined_references: Vec<UndefinedReference>,
+}
+
+impl Subresult {
+    /// Add what `other` found: its definitions and undefined references.
+    pub fn append(&mut self, mut other: Subresult) {
+        self.gfm_footnote_definitions
+            .append(&mut other.gfm_footnote_definitions);
+        self.definitions.append(&mut other.definitions);
+        self.undefined_references
+            .append(&mut other.undefined_references);
+    }
 }
 
 /// Link two [`Event`][]s.
@@ -86,6 +98,7 @@ pub fn subtokenize(
         done: true,
         gfm_footnote_definitions: vec![],
         definitions: vec![],
+        undefined_references: vec![],
     };
     let mut acc = (0, 0);
 
@@ -164,11 +177,8 @@ pub fn subtokenize(
                     link_index = link_curr.next;
                 }
 
-                let mut result = tokenizer.flush(state, true)?;
-                value
-                    .gfm_footnote_definitions
-                    .append(&mut result.gfm_footnote_definitions);
-                value.definitions.append(&mut result.definitions);
+                let result = tokenizer.flush(state, true)?;
+                value.append(result);
                 value.done = false;
 
                 acc = divide_events(&mut map, events, index, &mut tokenizer.events, acc);

@@ -18,7 +18,7 @@ use crate::subtokenize::Subresult;
 #[cfg(feature = "log")]
 use crate::util::char::format_byte_opt;
 
-use crate::util::{constant::TAB_SIZE, edit_map::EditMap};
+use crate::util::{constant::TAB_SIZE, edit_map::EditMap, undefined_reference::UndefinedReference};
 use alloc::{boxed::Box, string::String, vec, vec::Vec};
 
 /// Containers.
@@ -231,6 +231,8 @@ pub struct TokenizeState<'a> {
     pub definitions: Vec<String>,
     /// List of defined GFM footnote definition identifiers.
     pub gfm_footnote_definitions: Vec<String>,
+    /// List of references whose label nothing defines.
+    pub undefined_references: Vec<UndefinedReference>,
 
     // Last error message provided at an EOF of an expression.
     pub mdx_last_parse_error: Option<(String, String, String)>,
@@ -351,6 +353,7 @@ impl<'a> Tokenizer<'a> {
                 document_at_first_paragraph_of_list_item: false,
                 definitions: vec![],
                 gfm_footnote_definitions: vec![],
+                undefined_references: vec![],
                 mdx_last_parse_error: None,
                 end: 0,
                 label_starts: vec![],
@@ -640,17 +643,15 @@ impl<'a> Tokenizer<'a> {
             done: false,
             gfm_footnote_definitions: self.tokenize_state.gfm_footnote_definitions.split_off(0),
             definitions: self.tokenize_state.definitions.split_off(0),
+            undefined_references: self.tokenize_state.undefined_references.split_off(0),
         };
 
         if resolve {
             let resolvers = self.resolvers.split_off(0);
             let mut index = 0;
-            let defs = &mut value.definitions;
-            let fn_defs = &mut value.gfm_footnote_definitions;
             while index < resolvers.len() {
-                if let Some(mut result) = call_resolve(self, resolvers[index])? {
-                    fn_defs.append(&mut result.gfm_footnote_definitions);
-                    defs.append(&mut result.definitions);
+                if let Some(result) = call_resolve(self, resolvers[index])? {
+                    value.append(result);
                 }
                 index += 1;
             }

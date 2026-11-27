@@ -5,7 +5,10 @@ use crate::message;
 use crate::state::{Name as StateName, State};
 use crate::subtokenize::subtokenize;
 use crate::tokenizer::Tokenizer;
-use crate::util::{location::Location, normalize_identifier::normalize_identifier};
+use crate::util::{
+    location::Location, normalize_identifier::normalize_identifier,
+    undefined_reference::UndefinedReference,
+};
 use crate::ParseOptions;
 use alloc::{string::String, vec, vec::Vec};
 
@@ -25,6 +28,8 @@ pub struct ParseState<'a> {
     pub definitions: Vec<String>,
     /// Set of defined GFM footnote definition identifiers.
     pub gfm_footnote_definitions: Vec<String>,
+    /// References whose label nothing defines, found so far.
+    pub undefined_references: Vec<UndefinedReference>,
 }
 
 /// Turn a string of markdown into events.
@@ -61,6 +66,7 @@ pub fn parse<'a>(
         },
         definitions: defined(&options.definitions),
         gfm_footnote_definitions: defined(&options.gfm_footnote_definitions),
+        undefined_references: vec![],
     };
 
     let start = Point {
@@ -84,6 +90,9 @@ pub fn parse<'a>(
         let defs = &mut parse_state.definitions;
         fn_defs.append(&mut result.gfm_footnote_definitions);
         defs.append(&mut result.definitions);
+        parse_state
+            .undefined_references
+            .append(&mut result.undefined_references);
 
         if result.done {
             return Ok((events, parse_state));

@@ -24,6 +24,9 @@
 > * `ParseOptions::definitions` and `gfm_footnote_definitions` take labels defined outside the text, so part of a
 >   document parses its references as it would in place (mdast only; HTML ignores them). Upstream:
 >   [wooorm/markdown-rs#292](https://github.com/wooorm/markdown-rs/issues/292).
+> * `to_mdast_with_undefined_references` gives the mdast and the references whose label no definition defines
+>   (`[text][label]`, `[label][]`, `[label]`), which CommonMark makes text, each with its label as written and where
+>   it is, for an editor to warn about.
 > * The fork also fixes whitespace after a first word in `normalize_identifier`, and lines after a first `---`
 >   that no fence closes, which the `frontmatter` construct made the tokenizer skip.
 >

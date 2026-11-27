@@ -180,16 +180,18 @@
 //! [html_sup]: https://html.spec.whatwg.org/multipage/text-level-semantics.html#the-sub-and-sup-elements
 
 use crate::construct::partial_space_or_tab_eol::space_or_tab_eol;
-use crate::event::{Event, Kind, Name};
+use crate::event::{Event, Kind, Name, Point};
 use crate::resolve::Name as ResolveName;
 use crate::state::{Name as StateName, State};
 use crate::subtokenize::Subresult;
 use crate::tokenizer::{Label, LabelKind, LabelStart, Tokenizer};
+use crate::unist;
 use crate::util::{
     constant::RESOURCE_DESTINATION_BALANCE_MAX,
     normalize_identifier::normalize_identifier,
     skip,
     slice::{Position, Slice},
+    undefined_reference::UndefinedReference,
 };
 use alloc::{string::String, vec};
 
@@ -278,6 +280,21 @@ pub fn after(tokenizer: &mut Tokenizer) -> State {
     }
 
     let defined = tokenizer.parse_state.definitions.contains(&id);
+
+    // A collapsed (`[a][]`) or shortcut (`[a]`) reference whose label is
+    // undefined is text; a full one's own label is checked after it.
+    let start = &tokenizer.tokenize_state.label_starts[start_index];
+    let is_footnote = matches!(
+        start.kind,
+        LabelKind::GfmFootnote | LabelKind::GfmUndefinedFootnote
+    );
+    let collapsed = tokenizer.current == Some(b'[')
+        && tokenizer.parse_state.bytes.get(tokenizer.point.index + 1) == Some(&b']');
+    if !defined && !is_footnote && (collapsed || !matches!(tokenizer.current, Some(b'(' | b'['))) {
+        let from = tokenizer.events[start.start.1].point.clone();
+        let to = tokenizer.events[tokenizer.tokenize_state.end].point.clone();
+        undefined(tokenizer, &id, &from, &to);
+    }
 
     match tokenizer.current {
         // Resource (`[asd](fgh)`)?
@@ -590,29 +607,49 @@ pub fn reference_full_after(tokenizer: &mut Tokenizer) -> State {
     tokenizer.tokenize_state.token_2 = Name::Data;
     tokenizer.tokenize_state.token_3 = Name::Data;
 
-    if tokenizer
-        .parse_state
-        .definitions
-        // We don’t care about virtual spaces, so `as_str` is fine.
-        .contains(&normalize_identifier(
-            Slice::from_position(
-                tokenizer.parse_state.bytes,
-                &Position::from_exit_event(
-                    &tokenizer.events,
-                    skip::to_back(
-                        &tokenizer.events,
-                        tokenizer.events.len() - 1,
-                        &[Name::ReferenceString],
-                    ),
-                ),
-            )
-            .as_str(),
-        ))
-    {
+    let label = Position::from_exit_event(
+        &tokenizer.events,
+        skip::to_back(
+            &tokenizer.events,
+            tokenizer.events.len() - 1,
+            &[Name::ReferenceString],
+        ),
+    );
+    // We don’t care about virtual spaces, so `as_str` is fine.
+    let id =
+        normalize_identifier(Slice::from_position(tokenizer.parse_state.bytes, &label).as_str());
+
+    if tokenizer.parse_state.definitions.contains(&id) {
         State::Ok
     } else {
+        let (from, to) = (label.start.clone(), label.end.clone());
+        undefined(tokenizer, &id, &from, &to);
         State::Nok
     }
+}
+
+/// Record a reference whose label, between `from` and `to`, nothing defines:
+/// once, though a full reference is tried more than once, and not when the
+/// label is empty (`[]`), which is no label.
+fn undefined(tokenizer: &mut Tokenizer, id: &str, from: &Point, to: &Point) {
+    let found = &mut tokenizer.tokenize_state.undefined_references;
+    if id.is_empty()
+        || found
+            .iter()
+            .any(|reference| reference.position.start.offset == from.index)
+    {
+        return;
+    }
+    let label = Slice::from_indices(tokenizer.parse_state.bytes, from.index, to.index)
+        .as_str()
+        .into();
+    found.push(UndefinedReference {
+        label,
+        position: unist::Position {
+            start: from.to_unist(),
+            end: to.to_unist(),
+        },
+    });
 }
 
 /// In reference (full) that was missing.
