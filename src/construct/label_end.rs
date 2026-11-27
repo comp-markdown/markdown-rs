@@ -630,10 +630,13 @@ pub fn reference_full_after(tokenizer: &mut Tokenizer) -> State {
 
 /// Record a reference whose label, between `from` and `to`, nothing defines:
 /// once, though a full reference is tried more than once, and not when the
-/// label is empty (`[]`), which is no label.
+/// label is empty (`[]`) or holds an unescaped bracket (the outer pair of
+/// `[[a]]`), which no definition can define.
 fn undefined(tokenizer: &mut Tokenizer, id: &str, from: &Point, to: &Point) {
+    let bytes = &tokenizer.parse_state.bytes[from.index..to.index];
     let found = &mut tokenizer.tokenize_state.undefined_references;
     if id.is_empty()
+        || has_unescaped_bracket(bytes)
         || found
             .iter()
             .any(|reference| reference.position.start.offset == from.index)
@@ -650,6 +653,19 @@ fn undefined(tokenizer: &mut Tokenizer, id: &str, from: &Point, to: &Point) {
             end: to.to_unist(),
         },
     });
+}
+
+/// Whether `label` holds a `[` or a `]` that no backslash escapes.
+fn has_unescaped_bracket(label: &[u8]) -> bool {
+    let mut escaped = false;
+    for byte in label {
+        match byte {
+            b'[' | b']' if !escaped => return true,
+            b'\\' => escaped = !escaped,
+            _ => escaped = false,
+        }
+    }
+    false
 }
 
 /// In reference (full) that was missing.

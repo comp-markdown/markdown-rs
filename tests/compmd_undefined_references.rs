@@ -71,5 +71,11 @@ fn compmd_undefined_references() -> Result<(), message::Message> {
         "should list them in containers"
     );
 
+    assert_eq!(
+        undefined("[[knots]] [a\\[b][]", &gfm)?,
+        vec![("knots".into(), 3, 8), ("a\\[b".into(), 12, 16)],
+        "should list no label with an unescaped bracket, which nothing can define"
+    );
+
     Ok(())
 }
